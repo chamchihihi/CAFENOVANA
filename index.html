@@ -2144,6 +2144,41 @@ const LINES = {
     $('panel').dataset.k = 'practice';
     setA(G.mode === 'hall' ? '주문 받기' : '…', G.mode === 'hall');
   }
+  // 💾 백업 코드: 지금 기록 전체를 글자로 바꿔서 복사 → 다른 폰/브라우저에서 붙여넣으면 그대로 이어서 할 수 있어요
+  const BK_PREFIX = 'NOVACAFE-';
+  function makeBackup() { return BK_PREFIX + btoa(unescape(encodeURIComponent(JSON.stringify(SAVE)))); }
+  function showBackup(msg) {
+    if (G.mode === 'bar' || G.mode === 'concert') return;
+    const code = makeBackup();
+    panel('<div class="ptitle">💾 백업 코드</div>' +
+      '<div class="psub" style="text-align:left">① 아래 코드를 복사해서 카톡이나 메모에 저장해 두세요.\n② 다른 폰/브라우저에서 📋 → 💾 백업 → 아래 칸에 붙여넣고 불러오기!</div>' +
+      '<textarea id="bkOut" readonly style="width:100%;height:5.5em;font:inherit;font-size:.75em;margin-top:6px;border:2px solid var(--ink);word-break:break-all">' + code + '</textarea>' +
+      '<div class="pbtns"><button class="main" data-act="bkcopy">📋 코드 복사</button></div>' +
+      '<div class="psub" style="text-align:left;margin-top:8px">📥 백업 불러오기 <small>(지금 기록은 덮어써져요!)</small></div>' +
+      '<textarea id="bkIn" placeholder="NOVACAFE-…" style="width:100%;height:4em;font:inherit;font-size:.75em;border:2px solid var(--ink);word-break:break-all"></textarea>' +
+      (msg ? '<div class="psub" style="color:#c0392b">' + msg + '</div>' : '') +
+      '<div class="pbtns"><button data-act="bkload">📥 불러오기</button><button data-act="close">닫기</button></div>', 'wide');
+    $('panel').dataset.k = 'backup';
+  }
+  function copyBackup() {
+    const t = $('bkOut'); if (!t) return;
+    t.select();
+    const done = () => { judge('📋 복사됨!'); SFX.good(); };
+    try { navigator.clipboard.writeText(t.value).then(done, () => { document.execCommand('copy'); done(); }); }
+    catch (e) { try { document.execCommand('copy'); done(); } catch (er) { judge('길게 눌러서 복사해요'); } }
+  }
+  function loadBackup() {
+    const raw = ($('bkIn') && $('bkIn').value || '').trim();
+    if (!raw) return showBackup('코드를 붙여넣어 주세요!');
+    let data;
+    try {
+      data = JSON.parse(decodeURIComponent(escape(atob(raw.replace(/\s+/g, '').replace(BK_PREFIX, '')))));
+      if (!data || typeof data !== 'object' || typeof data.money !== 'number') throw new Error('bad');
+    } catch (e) { SFX.meh(); return showBackup('코드가 이상해요 🤔 처음부터 끝까지 다 복사했는지 확인해 주세요.'); }
+    if (!confirm('백업을 불러올까요?\n지금 이 기기의 카페 기록은 덮어써져요.\n(모은 돈 ' + won(data.money) + ' · 알바 ' + ((data.crew || []).length) + '명)')) return;
+    try { localStorage.setItem(KEY, JSON.stringify(data)); } catch (e) { return showBackup('저장 공간에 쓸 수 없어요 😢'); }
+    location.reload();
+  }
   function showReport() {
     if ($('panel').dataset.k === 'report') { panel(null); return; }
     const stars = SAVE.todayStars.length ? (SAVE.todayStars.reduce((a, b) => a + b, 0) / SAVE.todayStars.length).toFixed(1) : '-';
@@ -2154,7 +2189,7 @@ const LINES = {
       '<div class="prow"><span>모은 돈</span><span>' + won(SAVE.money) + '</span></div>' +
       '<div class="prow"><span>누적 손님</span><span>' + SAVE.totalServed + '명</span></div>' +
       '<div class="prow"><span>알바</span><span>' + (SAVE.crew.map(id => CREW[id].icon + CREW[id].name).join(' ') || '아직 없음') + '</span></div>' +
-      '<div class="pbtns">' + (G.mode === 'hall' ? '<button data-act="door">🚪 문 닫기</button>' : '') + '<button data-act="photo">📸 카페 사진 저장</button><button class="main" data-act="close">닫기</button></div>');
+      '<div class="pbtns">' + (G.mode === 'hall' ? '<button data-act="door">🚪 문 닫기</button>' : '') + '<button data-act="photo">📸 카페 사진 저장</button><button data-act="backup">💾 백업</button><button class="main" data-act="close">닫기</button></div>');
     $('panel').dataset.k = 'report';
   }
 
@@ -3294,6 +3329,9 @@ const LINES = {
     else if (b.dataset.act === 'concert') startConcert();
     else if (b.dataset.act === 'service') startService();
     else if (b.dataset.act === 'photo') takePhoto();
+    else if (b.dataset.act === 'backup') showBackup();
+    else if (b.dataset.act === 'bkcopy') copyBackup();
+    else if (b.dataset.act === 'bkload') loadBackup();
     else if (b.dataset.act === 'door') { panel(null); closeShop(); }
     else if (b.dataset.practice) startPractice(b.dataset.practice);
     else if (b.dataset.page) showBook(bookIdx + (+b.dataset.page));
@@ -3301,7 +3339,7 @@ const LINES = {
   function renderToggles() { $('mute').textContent = SAVE.muted ? '🔇' : '🔊'; $('bgm').style.opacity = SAVE.bgm ? 1 : 0.45; }
   $('mute').addEventListener('click', () => { SAVE.muted = !SAVE.muted; save(); renderToggles(); audio(); });
   $('bgm').addEventListener('click', () => { SAVE.bgm = !SAVE.bgm; save(); renderToggles(); audio(); });
-  $('report').addEventListener('click', () => { if (G.mode !== 'bar') showReport(); });
+  $('report').addEventListener('click', () => { if (G.mode !== 'bar' && G.mode !== 'concert') showReport(); });
   $('shop').addEventListener('click', () => { if ($('panel').dataset.k === 'shop') panel(null); else showShop(); });
   $('book').addEventListener('click', () => { if ($('panel').dataset.k === 'book') panel(null); else showBook(bookIdx); });
   $('door').addEventListener('click', () => { audio(); closeShop(); });
